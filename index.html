@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radar Monitor</title>
+<style>
+  body{font-family:sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px}
+  main{max-width:480px;margin:auto}
+  #status{font-size:32px;font-weight:bold;text-align:center;padding:32px;border-radius:16px;background:#374151}
+  #status.on{background:#15803d}
+  table{width:100%;border-collapse:collapse;margin-top:16px}
+  td{padding:10px 4px;border-bottom:1px solid #374151}
+  td:last-child{text-align:right;font-weight:bold}
+  #link{text-align:center;color:#9ca3af}
+</style>
+</head>
+<body>
+<main>
+  <h2>ระบบตรวจจับคน S3KM1110</h2>
+  <div id="status">รอข้อมูล...</div>
+  <table>
+    <tr><td>ระยะห่าง</td><td id="dist">-</td></tr>
+    <tr><td>ไฟ LED (D2)</td><td id="led">-</td></tr>
+    <tr><td>ข้อมูล UART จากเรดาร์</td><td id="uart">-</td></tr>
+    <tr><td>จำนวนครั้งที่ตรวจพบ</td><td id="count">-</td></tr>
+    <tr><td>ความแรงสัญญาณ WiFi</td><td id="rssi">-</td></tr>
+    <tr><td>เวลาที่เครื่องทำงาน</td><td id="up">-</td></tr>
+    <tr><td>อัปเดตล่าสุด</td><td id="last">-</td></tr>
+  </table>
+  <p id="link"></p>
+</main>
+
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// รหัสห้องอ่านจากท้ายลิงก์ เช่น .../#abc123 (ไม่ต้องเขียนลงใน GitHub)
+const key = decodeURIComponent(location.hash.slice(1));
+const time = s => Math.floor(s/3600) + " ชม. " + Math.floor(s%3600/60) + " นาที " + (s%60) + " วิ";
+let lastMsg = 0;
+
+function offline(text){
+  $("status").textContent = text;
+  $("status").className = "";
+}
+
+if (!/^[A-Za-z0-9_-]{8,}$/.test(key)) {
+  offline("ไม่มีรหัสห้อง");
+  $("link").textContent = "เติม #รหัสห้อง (8 ตัวขึ้นไป) ท้ายลิงก์ แล้วรีเฟรชหน้า";
+} else {
+  const topic = "radar/" + key + "/state";
+  const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+
+  client.on("connect", () => {
+    client.subscribe(topic);
+    $("link").textContent = "เชื่อมต่อเซิร์ฟเวอร์แล้ว รอข้อมูลจากบอร์ด";
+  });
+  client.on("close", () => $("link").textContent = "หลุดจากเซิร์ฟเวอร์ กำลังเชื่อมต่อใหม่...");
+
+  client.on("message", (t, payload) => {
+    let d;
+    try { d = JSON.parse(payload.toString()); } catch (e) { return; }
+    lastMsg = Date.now();
+    $("status").textContent = d.present ? "พบคน" : "ไม่พบคน";
+    $("status").className = d.present ? "on" : "";
+    $("dist").textContent = d.range >= 0 ? (d.range/100).toFixed(2) + " ม." : "--";
+    $("led").textContent = d.present ? "ติด" : "ดับ";
+    $("uart").textContent = d.uart ? "ปกติ" : "ไม่มีข้อมูล";
+    $("count").textContent = d.count + " ครั้ง";
+    $("rssi").textContent = d.rssi + " dBm";
+    $("up").textContent = time(d.uptime);
+    $("last").textContent = new Date().toLocaleTimeString("th-TH");
+    $("link").textContent = "บอร์ดออนไลน์";
+  });
+
+  setInterval(() => {
+    if (lastMsg && Date.now() - lastMsg > 5000) offline("บอร์ดออฟไลน์");
+  }, 1000);
+}
+</script>
+</body>
+</html>
